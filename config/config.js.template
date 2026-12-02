@@ -10,6 +10,12 @@ const workLat = ${JACKIE_WORK_LATITUDE:-0};
 const workLon = ${JACKIE_WORK_LONGITUDE:-0};
 const jackieCalendarUrl = "${JACKIE_GOOGLE_CALENDAR_URL:-}";
 const chrisCalendarUrl = "${CHRIS_GOOGLE_CALENDAR_URL:-}";
+const winfieldLat = ${WINFIELD_LATITUDE:-0};
+const winfieldLon = ${WINFIELD_LONGITUDE:-0};
+const codyLat = ${CODY_LATITUDE:-0};
+const codyLon = ${CODY_LONGITUDE:-0};
+const haHost = "${HOME_ASSISTANT_HOST:-}";
+const haToken = "${HOME_ASSISTANT_TOKEN:-}";
 
 let config = {
   address: "localhost",
@@ -25,6 +31,38 @@ let config = {
   timeFormat: timeFormat,
   units: units,
   modules: [
+    {
+      // First-pass entity selection: aggregate light/switch counts, the one
+      // real lock, ambient temp/humidity as a stand-in for climate (no real
+      // thermostat in HA yet), and a room-occupancy count. Revisit once
+      // specific entities matter more than "does the integration work".
+      module: "MMM-HomeAssistantDisplay",
+      position: "lower_third",
+      header: "Home",
+      config: {
+        host: haHost,
+        port: 443,
+        useTLS: true,
+        ignoreCert: true,
+        token: haToken,
+        class: "ha-widget",
+        sections: [
+          {
+            displayTemplate: "<i class='fa fa-lightbulb'></i> {{ states.light | selectattr('state','eq','on') | list | count }} of {{ states.light | list | count }} lights on<br>{{ states.switch | selectattr('state','eq','on') | list | count }} of {{ states.switch | list | count }} switches on<br><i class='fa fa-lock'></i> Front Door: {{ states('lock.front_door') }}<br><i class='fa fa-thermometer-half'></i> {{ states('sensor.presence_multi_sensor_fp300_temperature') }}°F / {{ states('sensor.presence_multi_sensor_fp300_humidity') }}% RH<br><i class='fa fa-walking'></i> {{ states.binary_sensor | selectattr('entity_id','search','occupancy') | selectattr('state','eq','on') | list | count }} room(s) occupied",
+            refreshTimer: 30
+          }
+        ]
+      }
+    },
+    {
+      // Home server health roll-up from the Docker host (LAN-only, read-only, no auth).
+      // Always shown: overall UP/Outdated/Not Backed Up/DOWN! plus one row per app. See modules/MMM-HomeServerStatus.
+      module: "MMM-HomeServerStatus",
+      position: "bottom_left",
+      config: {
+        url: "${HOME_SERVER_STATUS_URL}"
+      }
+    },
     {
       module: "clock",
       position: "top_left",
@@ -65,8 +103,77 @@ let config = {
       }
     },
     {
+      module: "weather",
+      position: "upper_third",
+      header: "Glendale, CO",
+      classes: "weather-forecast",
+      config: {
+        weatherProvider: "weathergov",
+        appendLocationNameToHeader: false,
+        tempUnits: units,
+        windUnits: units,
+        roundTemp: true,
+        type: "forecast",
+        units: units,
+        degreeLabel: true,
+        updateInterval: 600000,
+        lat: homeLat,
+        lon: homeLon,
+        timeFormat: timeFormat,
+        showPrecipitationProbability: true,
+        maxNumberOfDays: 7,
+        lang: "en"
+      }
+    },
+    {
+      module: "weather",
+      position: "upper_third",
+      header: "Winfield, IL",
+      classes: "weather-forecast",
+      config: {
+        weatherProvider: "weathergov",
+        appendLocationNameToHeader: false,
+        tempUnits: units,
+        windUnits: units,
+        roundTemp: true,
+        type: "forecast",
+        units: units,
+        degreeLabel: true,
+        updateInterval: 600000,
+        lat: winfieldLat,
+        lon: winfieldLon,
+        timeFormat: timeFormat,
+        showPrecipitationProbability: true,
+        maxNumberOfDays: 7,
+        lang: "en"
+      }
+    },
+    {
+      module: "weather",
+      position: "upper_third",
+      header: "Cody, WY",
+      classes: "weather-forecast",
+      config: {
+        weatherProvider: "weathergov",
+        appendLocationNameToHeader: false,
+        tempUnits: units,
+        windUnits: units,
+        roundTemp: true,
+        type: "forecast",
+        units: units,
+        degreeLabel: true,
+        updateInterval: 600000,
+        lat: codyLat,
+        lon: codyLon,
+        timeFormat: timeFormat,
+        showPrecipitationProbability: true,
+        maxNumberOfDays: 7,
+        lang: "en"
+      }
+    },
+    {
       module: "MMM-GoogleTrafficTimes",
-      position: "top_right",
+      position: "top_center",
       config: {
         key: mapsApiKey,
         origins: {
@@ -82,7 +189,7 @@ let config = {
         destinations: [
           {
             origin: "home",
-            name: "Home -> Work",
+            name: "Jackie: Home -> Work",
             address: `${workLat},${workLon}`,
             addressFormat: "coordinates",
             mode: "drive",
@@ -94,6 +201,25 @@ let config = {
                 startHH: "06",
                 startMM: "00",
                 endHH: "09",
+                endMM: "00"
+              }
+            ],
+            showDestinationOutsideScheduleWithoutTraffic: true
+          },
+          {
+            origin: "work",
+            name: "Jackie: Work -> Home",
+            address: `${homeLat},${homeLon}`,
+            addressFormat: "coordinates",
+            mode: "drive",
+            avoidHighways: false,
+            avoidTolls: true,
+            schedules: [
+              {
+                days: [1, 2, 3, 4, 5],
+                startHH: "16",
+                startMM: "00",
+                endHH: "19",
                 endMM: "00"
               }
             ],
@@ -115,22 +241,25 @@ let config = {
     },
     {
       module: "MMM-CalendarWeek",
-      position: "bottom_bar",
+      position: "middle_center",
       config: {
         allowDuplicates: true,
-        calendarTitle: "This week",
-        maximumEntries: 25,
-        maximumNumberOfDays: 7,
+        calendarTitle: "This Week & Next",
+        maximumEntries: 80,
+        maximumNumberOfDays: 14,
+        maximumDaysPerLine: 7,
         displaySymbol: true,
         displayWeekNumber: true,
-        weekStartDay: 1,
+        weekStartDay: 0,
         fetchInterval: 10 * 60 * 1000,
         showEndDate: true,
-        maxTitleLength: 25,
+        maxTitleLength: 20,
         hideEmptyDays: false,
         wrapEvents: true,
-        fetchInterval: 10 * 60 * 1000,
-        animationSpeed: 300000,
+        // 0 disables MM2's default fade: hide the whole module to opacity 0,
+        // swap content, fade back in — which is what was showing as a blank
+        // spot on every refresh. 0 swaps content in place instantly instead.
+        animationSpeed: 0,
         tableClass: "medium",
         calendars: [
           {
@@ -144,10 +273,10 @@ let config = {
             color: "#0015ff"
           }
         ],
-        displayLocation: true,
-        displayDescription: true,
-        dateFormat: "MMM Do, YYYY",
-        fullDayEventDateFormat: "MMM Do, YYYY",
+        displayLocation: false,
+        displayDescription: false,
+        dateFormat: "MMM D",
+        fullDayEventDateFormat: "MMM D",
         timeFormat: "dateheaders"
       }
     },
@@ -158,6 +287,32 @@ let config = {
         updateInterval: 5 * 1 * 60,
         fadeSpeed: 10,
         category: "random"
+      }
+    },
+    {
+      // Placeholder credentials until the Spotify auth flow is completed.
+      // Shows "Loading" until real clientID/clientSecret/accessToken/refreshToken are set.
+      module: "MMM-NowPlayingOnSpotify",
+      position: "bottom_center",
+      config: {
+        showCoverArt: true,
+        updatesEvery: 300,
+        clientID: "PENDING",
+        clientSecret: "PENDING",
+        accessToken: "PENDING",
+        refreshToken: "PENDING"
+      }
+    },
+    {
+      module: "MMM-ShipmentTracking",
+      position: "bottom_right",
+      config: {
+        // Tracking numbers are NOT set here — see config/tracking.json,
+        // which the node_helper re-reads on every fetch (and watches for
+        // edits) so adding a package doesn't need a config regen/restart.
+        tracking: {},
+        format: "MMM Do, HH:mm",
+        updateInterval: 60 * 60 * 1000
       }
     }
   ]
