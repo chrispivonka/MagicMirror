@@ -1,0 +1,343 @@
+/* MagicMirror custom CSS: portrait layout for a 1920x1080 panel mounted vertically.
+ *
+ * Beware that properties cannot be unitless, so write '--gap-body: 0px;' instead of just '--gap-body: 0;'
+ */
+
+:root {
+  --color-text: #999;
+  --color-text-dimmed: #666;
+  --color-text-bright: #fff;
+  --color-background: black;
+
+  --font-primary: "Roboto Condensed";
+  --font-secondary: "Roboto";
+
+  --font-size: 20px;
+  --font-size-small: 0.75rem;
+
+  --gap-modules: 24px;
+
+  --ok: #3dd68c;
+  --warn: #f5c47a;
+  --bad: #ff8a8d;
+  --rule: rgba(255, 255, 255, 0.15);
+}
+
+/* ---------------------------------------------------------------------------
+ * Layout
+ *
+ * The panel is landscape, so the whole page is rotated 270deg into a
+ * 1080x1920 portrait canvas. Core MagicMirror pins upper_third /
+ * middle_center / lower_third at fixed 33% / 50% / 66% heights, so taller
+ * content (forecasts, a busy calendar) overlapped its neighbours. Instead the
+ * body is a top-to-bottom flex column: every region takes the height of its
+ * content, nothing can overlap, and the padding keeps text off the bezel.
+ * The bottom bar is pushed to the bottom with margin-top: auto.
+ * ------------------------------------------------------------------------- */
+body {
+  margin: 0;
+  width: 100vh;
+  height: 100vw;
+  transform: rotate(270deg);
+  transform-origin: top left;
+  position: absolute;
+  top: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 44px 48px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+}
+
+.region.top.bar,
+.region.upper.third,
+.region.middle.center,
+.region.lower.third,
+.region.bottom.bar {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  width: 100%;
+  transform: none;
+}
+
+/* Top row: clock | commute | current weather. */
+.region.top.bar,
+.region.bottom.bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-areas: "left center right" "bar bar bar";
+  align-items: start;
+  column-gap: 24px;
+}
+
+.region.top.bar > .container,
+.region.bottom.bar > .container {
+  grid-area: bar;
+}
+
+.region.top.left,
+.region.top.center,
+.region.top.right,
+.region.bottom.left,
+.region.bottom.center,
+.region.bottom.right {
+  position: static;
+  transform: none;
+}
+
+.region.top.left,
+.region.bottom.left { grid-area: left; }
+
+.region.top.center,
+.region.bottom.center { grid-area: center; justify-self: center; }
+
+.region.top.right,
+.region.bottom.right { grid-area: right; justify-self: end; }
+
+.region.bottom.bar {
+  margin-top: auto;
+  row-gap: 18px;
+  align-items: end;
+}
+
+.region.top .module,
+.region.bottom .module {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* Commute sits level with the big clock digits. */
+.region.top.center { padding-top: 40px; }
+
+/* Forecasts: one row of three equal columns. MM2 lays modules out inside
+ * each region's inner .container (flex-column by default in main.css), so
+ * the row direction goes on the container, not the region. */
+.region.upper.third .container {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+/* Weather forecast table: label row for the Hi/Lo/Chance columns. */
+tr.forecast-header td {
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* Each forecast widget (Glendale/Winfield/Cody) is one column in the
+ * upper_third flex row above, shrunk to its own content's width instead of
+ * stretching to the full region width (core CSS forces width:100% on any
+ * table in a region) — and its header spans exactly the table's width (not
+ * its own short text, not the screen) by turning the module wrapper into a
+ * column flexbox: the wrapper's fit-content width is set by its widest
+ * child (the table), and align-items:stretch then stretches the header to
+ * match that same width.
+ * ".weather-forecast" is this instance's own `classes:` tag (both weather
+ * widgets share .weather, so this keeps the top_right "current" widget
+ * untouched). */
+.weather-forecast {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: fit-content;
+}
+
+.weather-forecast table {
+  width: auto !important;
+}
+
+.weather-forecast header {
+  width: auto;
+  margin: 0 0 10px 0;
+}
+
+/* MMM-CalendarWeek: real grid look (bordered cells, one column per day).
+ * table-layout: fixed is required so 7 narrow columns can't force the OUTER
+ * table wider than its container when event text is long (the default
+ * "auto" table layout expands to fit content, which pushed the grid off-
+ * screen). This intentionally excludes .day-cell-table (each day's own
+ * inner table): fixed layout there forced the icon/time/title columns to
+ * equal thirds, leaving a big dead gap after the narrow icon. The inner
+ * table stays auto-sized (columns hug their content) while still being
+ * protected from overflow by td.col's own fixed width + overflow:hidden
+ * below.
+ * Column width is tuned for maximumDaysPerLine: 7 in config.js.template
+ * (100% / 7 columns) — update both if that value ever changes. */
+.MMM-CalendarWeek table:not(.day-cell-table) {
+  table-layout: fixed;
+}
+
+.MMM-CalendarWeek td.col {
+  width: 14.28%;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  vertical-align: top;
+  padding: 3px 4px;
+  overflow: hidden;
+}
+
+/* One fixed weekday-name row (Sun/Mon/.../Sat) at the top of the grid. */
+.MMM-CalendarWeek tr.weekday-header td {
+  font-weight: bold;
+  text-transform: uppercase;
+  font-size: 0.55em;
+  text-align: center;
+  padding-bottom: 6px;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.3);
+}
+
+/* Each day's own content is a real nested table (not loose <tr>s dangling
+ * directly in the <td> with no layout control at all). It's deliberately
+ * NOT table-layout:fixed — see note above the outer table's rule. */
+.MMM-CalendarWeek .day-cell-table {
+  width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+}
+
+.MMM-CalendarWeek .day-cell-table td {
+  overflow: hidden;
+  text-align: left;
+}
+
+/* Per-day date sub-header (e.g. "Sep 1") sits above that day's events,
+ * centered in the cell. */
+.MMM-CalendarWeek .day-cell-table tr:first-child td {
+  font-weight: bold;
+  text-align: center;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Individual event text: small enough to actually fit a 1/7-width column,
+ * tight line-height to pack multiple events per day, wraps instead of
+ * forcing the table wider. */
+.MMM-CalendarWeek .day-cell-table tr.normal:not(:first-child) td {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+/* A little breathing room between the date header's border and the first
+ * event below it. */
+.MMM-CalendarWeek .day-cell-table tr:first-child + tr td {
+  padding-top: 4px !important;
+}
+
+.MMM-CalendarWeek .title,
+.MMM-CalendarWeek .time,
+.MMM-CalendarWeek .symbol {
+  font-size: 0.4em !important;
+  line-height: 1.15 !important;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  white-space: normal !important;
+}
+
+/* Tight gap between the calendar-source icon and the time next to it.
+ * The module's own CSS centers .col text and right-aligns .time, which is
+ * what was causing the icon to float away from the time — the "text-align:
+ * left" on .day-cell-table td above already overrides that; this just
+ * tightens the leftover left/right padding .time carries from that CSS. */
+.MMM-CalendarWeek .symbol {
+  padding-right: 1px !important;
+  text-align: left !important;
+}
+
+.MMM-CalendarWeek .time {
+  padding-left: 1px !important;
+  padding-right: 0 !important;
+}
+
+/* Time marks the start of an event (bold); the title beneath it is lighter,
+ * so boldness itself reads as "a new event started here". */
+.MMM-CalendarWeek .time {
+  font-weight: bold !important;
+}
+
+.MMM-CalendarWeek .title {
+  font-weight: normal !important;
+}
+
+/* Short centered text separator between stacked events in the same day
+ * cell (a full-width line was too easy to confuse with the solid rule
+ * under the date header). */
+.MMM-CalendarWeek .event-separator-text {
+  text-align: center !important;
+  font-size: 0.38em !important;
+  color: var(--color-text-dimmed);
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * Home Assistant panel (MMM-HomeAssistantDisplay, class "ha-widget").
+ * Sections: 0 Inside, 1 People (side by side), 2 Needs attention and
+ * 3 Now (full width, only rendered when they have content).
+ * ------------------------------------------------------------------------- */
+.ha-widget {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 48px;
+  row-gap: 18px;
+  text-align: left;
+  font-size: 22px;
+}
+
+.ha-widget .section_2,
+.ha-widget .section_3 {
+  grid-column: 1 / -1;
+}
+
+.ha-title {
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--color-text-dimmed);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+
+.ha-row {
+  line-height: 1.5;
+}
+
+.ha-row i {
+  width: 1.4em;
+  text-align: center;
+}
+
+.ha-ok { color: var(--ok); }
+.ha-warn { color: var(--warn); }
+.ha-bad { color: var(--bad); }
+
+/* ---------------------------------------------------------------------------
+ * Daily fact (bottom right, beside the home server list): quiet, not a
+ * headline; long facts wrap within the column.
+ * ------------------------------------------------------------------------- */
+.region.bottom.right {
+  max-width: 520px;
+  text-align: right;
+}
+
+.MMM-Facts .medium {
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.MMM-Facts .bright {
+  color: var(--color-text);
+}
+
+.MMM-Facts,
+.MMM-Facts .medium {
+  text-align: right;
+}

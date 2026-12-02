@@ -1,4 +1,13 @@
-/* Config generated from template using env variables. */
+/* Config generated from template using env variables (see js/generate_config.js).
+ * Personal values (coordinates, keys, calendar URLs, HA host/token) live in .env.
+ *
+ * Portrait layout (1080x1920 via the rotation in css/custom.css), top to bottom:
+ *   clock | commute (weekday windows only) | current weather
+ *   three 5-day forecasts (Glendale / Winfield / Cody)
+ *   two-week rolling calendar starting today (+ US holidays)
+ *   Home Assistant panel: inside, people, needs-attention and now (last two only when active)
+ *   home server status (bottom left), daily fact (bottom right)
+ */
 
 const timeFormat = ${TIME_FORMAT:-24};
 const units = "${UNITS:-metric}";
@@ -17,6 +26,132 @@ const codyLon = ${CODY_LONGITUDE:-0};
 const haHost = "${HOME_ASSISTANT_HOST:-}";
 const haToken = "${HOME_ASSISTANT_TOKEN:-}";
 
+// Public Google feed, no account needed.
+const usHolidaysUrl = "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics";
+
+// Shared settings for the three forecast columns.
+const forecast = (header, lat, lon) => ({
+  module: "weather",
+  position: "upper_third",
+  header: header,
+  classes: "weather-forecast",
+  config: {
+    weatherProvider: "weathergov",
+    type: "forecast",
+    appendLocationNameToHeader: false,
+    lat: lat,
+    lon: lon,
+    units: units,
+    tempUnits: units,
+    roundTemp: true,
+    degreeLabel: true,
+    showPrecipitationProbability: true,
+    maxNumberOfDays: 5,
+    updateInterval: 10 * 60 * 1000,
+    lang: "en"
+  }
+});
+
+// Weekday commute leg, shown only inside its time window.
+const commute = (name, origin, address, startHH, endHH) => ({
+  origin: origin,
+  name: name,
+  address: address,
+  addressFormat: "coordinates",
+  mode: "drive",
+  avoidHighways: false,
+  avoidTolls: true,
+  schedules: [{ days: [1, 2, 3, 4, 5], startHH: startHH, startMM: "00", endHH: endHH, endMM: "00" }],
+  showDestinationOutsideScheduleWithoutTraffic: false
+});
+
+// Home Assistant panel. Each section is a Jinja template rendered by HA (one array element per
+// line). A section that renders empty is not drawn, so "Needs attention" and "Now" only appear
+// when something is going on. Test edits in HA's Developer Tools > Template before restarting.
+const haInside = [
+  "{%- set c = 'climate.my_ecobee' -%}",
+  "{%- set t = state_attr(c, 'current_temperature') -%}",
+  "{%- set h = state_attr(c, 'current_humidity') -%}",
+  "{%- set mode = states(c) -%}",
+  "{%- set sp = state_attr(c, 'temperature') -%}",
+  "{%- set lo = state_attr(c, 'target_temp_low') -%}",
+  "{%- set hi = state_attr(c, 'target_temp_high') -%}",
+  "{%- set act = state_attr(c, 'hvac_action') -%}",
+  "<div class='ha-title'>Inside</div>",
+  "{%- if t is number %}",
+  "<div class='ha-row'><i class='fa fa-temperature-half'></i> <span class='bright'>{{ t | round }}°</span>{% if h is number %} · {{ h | round }}% humidity{% endif %}</div>",
+  "{%- if mode not in ['unavailable', 'unknown'] %}",
+  "<div class='ha-row dimmed'><i class='fa fa-sliders'></i> {{ mode | replace('_', ' ') | title }}{% if sp is number %} to {{ sp | round }}°{% elif lo is number and hi is number %} {{ lo | round }}–{{ hi | round }}°{% endif %}{% if act and act not in ['idle', 'off'] %} · {{ act | title }}{% endif %}</div>",
+  "{%- endif %}",
+  "{%- else %}",
+  "<div class='ha-row ha-bad'><i class='fa fa-temperature-half'></i> Thermostat unavailable</div>",
+  "{%- endif %}",
+  "{%- for e, n in [['lock.front_door_2', 'Front Door'], ['lock.back_door', 'Back Door']] %}",
+  "{%- set s = states(e) %}",
+  "<div class='ha-row {{ \"ha-ok\" if s == \"locked\" else \"ha-bad\" }}'><i class='fa fa-{{ \"lock\" if s == \"locked\" else \"lock-open\" }}'></i> {{ n }} {{ s | replace('_', ' ') }}</div>",
+  "{%- endfor %}",
+  "{%- set l = states.light | selectattr('state', 'eq', 'on') | list | count %}",
+  "<div class='ha-row'><i class='fa fa-lightbulb'></i> {{ l }} light{{ 's' if l != 1 }} on</div>"
+].join("\n");
+const haPeople = [
+  "<div class='ha-title'>People</div>",
+  "{%- for p in ['person.chris', 'person.jackie', 'person.david'] %}",
+  "{%- set s = states(p) %}",
+  "{%- if s not in ['unknown', 'unavailable'] %}",
+  "<div class='ha-row'><i class='fa fa-{{ \"house\" if s == \"home\" else \"person-walking\" }}'></i> {{ state_attr(p, 'friendly_name') | title }} <span class='{{ \"ha-ok\" if s == \"home\" else \"dimmed\" }}'>{{ \"Home\" if s == \"home\" else (\"Away\" if s == \"not_home\" else s) }}</span></div>",
+  "{%- endif %}",
+  "{%- endfor %}",
+  "{%- set occ = states.binary_sensor | selectattr('entity_id', 'search', 'occupancy') | selectattr('state', 'eq', 'on') | list | count %}",
+  "<div class='ha-row dimmed'><i class='fa fa-walking'></i> {{ occ }} room{{ 's' if occ != 1 }} occupied</div>"
+].join("\n");
+const haAttention = [
+  "{#- Renders nothing (section hidden) unless something needs attention. -#}",
+  "{%- set ns = namespace(rows=[], open=[], dev=[], devnames=[], bat=[], food=[]) -%}",
+  "{%- for s in states.binary_sensor if s.state == 'on' and s.attributes.device_class in ['door', 'window', 'garage_door'] and 'feeder' not in s.entity_id and 'bambu' not in s.entity_id -%}",
+  "  {%- set ns.open = ns.open + [s.name | replace(' Door Door', ' Door') | replace(' Window Door', ' Window')] -%}",
+  "{%- endfor -%}",
+  "{%- if ns.open %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-warn'><i class='fa fa-door-open'></i> Open: \" ~ (ns.open | join(', ')) ~ \"</div>\"] %}{% endif -%}",
+  "{%- for i in ['matter', 'zha', 'zwave_js', 'hue'] -%}",
+  "  {%- for e in integration_entities(i) if states(e) == 'unavailable' -%}",
+  "    {%- set d = device_id(e) -%}",
+  "    {%- if d and d not in ns.dev -%}",
+  "      {%- set ns.dev = ns.dev + [d] -%}",
+  "      {%- set ns.devnames = ns.devnames + [(device_attr(d, 'name_by_user') or device_attr(d, 'name')) ~ ((' (' ~ area_name(d) ~ ')') if area_name(d) else '')] -%}",
+  "    {%- endif -%}",
+  "  {%- endfor -%}",
+  "{%- endfor -%}",
+  "{%- set n = ns.dev | count -%}",
+  "{%- if n %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-bad'><i class='fa fa-triangle-exclamation'></i> \" ~ n ~ \" device\" ~ ('s' if n != 1 else '') ~ \" unavailable: \" ~ (ns.devnames[:2] | join(', ')) ~ (' +' ~ (n - 2) ~ ' more' if n > 2 else '') ~ \"</div>\"] %}{% endif -%}",
+  "{%- for s in states.sensor if s.attributes.device_class == 'battery' and s.state | is_number and s.state | float <= 20 and 'iphone' not in s.entity_id and 'watch' not in s.entity_id and not s.entity_id.endswith('_battery_ac') -%}",
+  "  {%- set ns.bat = ns.bat + [s.name | replace(' Battery', '') ~ ' ' ~ (s.state | float | round | int) ~ '%'] -%}",
+  "{%- endfor -%}",
+  "{%- if ns.bat %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-warn'><i class='fa fa-battery-quarter'></i> Low battery: \" ~ (ns.bat | join(', ')) ~ \"</div>\"] %}{% endif -%}",
+  "{%- if is_state('binary_sensor.cat_water_fountain_low_water', 'on') %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-warn'><i class='fa fa-droplet'></i> Cat fountain low on water</div>\"] %}{% endif -%}",
+  "{%- for s in states.binary_sensor if s.state == 'on' and s.entity_id is search('feeder.*food_status') -%}",
+  "  {%- set ns.food = ns.food + [s.name | replace(' Food Status', '')] -%}",
+  "{%- endfor -%}",
+  "{%- if ns.food %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-warn'><i class='fa fa-bowl-food'></i> Food low: \" ~ (ns.food | unique | join(', ')) ~ \"</div>\"] %}{% endif -%}",
+  "{%- if is_state('binary_sensor.bambu_printer_print_error', 'on') or is_state('binary_sensor.bambu_printer_hms_errors', 'on') %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-bad'><i class='fa fa-cube'></i> 3D printer error</div>\"] %}{% endif -%}",
+  "{%- if ns.rows %}<div class='ha-title'>Needs attention</div>{{ ns.rows | join('') }}{% endif -%}"
+].join("\n");
+const haNow = [
+  "{#- Renders nothing (section hidden) unless printing or something is playing. -#}",
+  "{%- set ns = namespace(rows=[], seen=[]) -%}",
+  "{%- set ps = states('sensor.bambu_printer_print_status') -%}",
+  "{%- if ps in ['running', 'pause', 'prepare'] -%}",
+  "  {%- set m = (states('sensor.bambu_printer_remaining_time') | float(0) * 60) | round | int -%}",
+  "  {%- set left = ((m // 60) ~ 'h ' if m >= 60 else '') ~ (m % 60) ~ 'm left' -%}",
+  "  {%- set ns.rows = ns.rows + [\"<div class='ha-row'><i class='fa fa-cube'></i> 3D print <span class='bright'>\" ~ states('sensor.bambu_printer_print_progress') ~ \"%</span>\" ~ (' · ' ~ left if m > 0 else '') ~ (' · paused' if ps == 'pause' else '') ~ \"</div>\"] -%}",
+  "{%- endif -%}",
+  "{%- for p in states.media_player if p.state == 'playing' and p.attributes.media_title and p.attributes.media_title not in ns.seen -%}",
+  "  {%- set ns.seen = ns.seen + [p.attributes.media_title] -%}",
+  "  {%- if ns.seen | count <= 2 -%}",
+  "    {%- set ns.rows = ns.rows + [\"<div class='ha-row'><i class='fa fa-music'></i> <span class='bright'>\" ~ (p.attributes.media_title | truncate(40)) ~ \"</span>\" ~ ((' — ' ~ (p.attributes.media_artist | truncate(30))) if p.attributes.media_artist else '') ~ \" <span class='dimmed'>· \" ~ p.name ~ \"</span></div>\"] -%}",
+  "  {%- endif -%}",
+  "{%- endfor -%}",
+  "{%- if ns.rows %}<div class='ha-title'>Now</div>{{ ns.rows | join('') }}{% endif -%}"
+].join("\n");
+
 let config = {
   address: "localhost",
   port: 8080,
@@ -32,38 +167,6 @@ let config = {
   units: units,
   modules: [
     {
-      // First-pass entity selection: aggregate light/switch counts, the one
-      // real lock, ambient temp/humidity as a stand-in for climate (no real
-      // thermostat in HA yet), and a room-occupancy count. Revisit once
-      // specific entities matter more than "does the integration work".
-      module: "MMM-HomeAssistantDisplay",
-      position: "lower_third",
-      header: "Home",
-      config: {
-        host: haHost,
-        port: 443,
-        useTLS: true,
-        ignoreCert: true,
-        token: haToken,
-        class: "ha-widget",
-        sections: [
-          {
-            displayTemplate: "<i class='fa fa-lightbulb'></i> {{ states.light | selectattr('state','eq','on') | list | count }} of {{ states.light | list | count }} lights on<br>{{ states.switch | selectattr('state','eq','on') | list | count }} of {{ states.switch | list | count }} switches on<br><i class='fa fa-lock'></i> Front Door: {{ states('lock.front_door') }}<br><i class='fa fa-thermometer-half'></i> {{ states('sensor.presence_multi_sensor_fp300_temperature') }}°F / {{ states('sensor.presence_multi_sensor_fp300_humidity') }}% RH<br><i class='fa fa-walking'></i> {{ states.binary_sensor | selectattr('entity_id','search','occupancy') | selectattr('state','eq','on') | list | count }} room(s) occupied",
-            refreshTimer: 30
-          }
-        ]
-      }
-    },
-    {
-      // Home server health roll-up from the Docker host (LAN-only, read-only, no auth).
-      // Always shown: overall UP/Outdated/Not Backed Up/DOWN! plus one row per app. See modules/MMM-HomeServerStatus.
-      module: "MMM-HomeServerStatus",
-      position: "bottom_left",
-      config: {
-        url: "${HOME_SERVER_STATUS_URL}"
-      }
-    },
-    {
       module: "clock",
       position: "top_left",
       config: {
@@ -78,157 +181,19 @@ let config = {
       }
     },
     {
-      module: "weather",
-      position: "top_right",
-      header: "Home",
-      config: {
-        weatherProvider: "weathergov",
-        tempUnits: units,
-        windUnits: units,
-        roundTemp: true,
-        type: "current",
-        units: units,
-        degreeLabel: true,
-        updateInterval: 600000,
-        lat: homeLat,
-        lon: homeLon,
-        timeFormat: timeFormat,
-        showPeriod: true,
-        showPeriodUpper: true,
-        showPrecipitationProbability: true,
-        showUVIndex: true,
-        showPrecipitationAmount: true,
-        lang: "en",
-        type: "current"
-      }
-    },
-    {
-      module: "weather",
-      position: "upper_third",
-      header: "Glendale, CO",
-      classes: "weather-forecast",
-      config: {
-        weatherProvider: "weathergov",
-        appendLocationNameToHeader: false,
-        tempUnits: units,
-        windUnits: units,
-        roundTemp: true,
-        type: "forecast",
-        units: units,
-        degreeLabel: true,
-        updateInterval: 600000,
-        lat: homeLat,
-        lon: homeLon,
-        timeFormat: timeFormat,
-        showPrecipitationProbability: true,
-        maxNumberOfDays: 7,
-        lang: "en"
-      }
-    },
-    {
-      module: "weather",
-      position: "upper_third",
-      header: "Winfield, IL",
-      classes: "weather-forecast",
-      config: {
-        weatherProvider: "weathergov",
-        appendLocationNameToHeader: false,
-        tempUnits: units,
-        windUnits: units,
-        roundTemp: true,
-        type: "forecast",
-        units: units,
-        degreeLabel: true,
-        updateInterval: 600000,
-        lat: winfieldLat,
-        lon: winfieldLon,
-        timeFormat: timeFormat,
-        showPrecipitationProbability: true,
-        maxNumberOfDays: 7,
-        lang: "en"
-      }
-    },
-    {
-      module: "weather",
-      position: "upper_third",
-      header: "Cody, WY",
-      classes: "weather-forecast",
-      config: {
-        weatherProvider: "weathergov",
-        appendLocationNameToHeader: false,
-        tempUnits: units,
-        windUnits: units,
-        roundTemp: true,
-        type: "forecast",
-        units: units,
-        degreeLabel: true,
-        updateInterval: 600000,
-        lat: codyLat,
-        lon: codyLon,
-        timeFormat: timeFormat,
-        showPrecipitationProbability: true,
-        maxNumberOfDays: 7,
-        lang: "en"
-      }
-    },
-    {
       module: "MMM-GoogleTrafficTimes",
       position: "top_center",
       config: {
         key: mapsApiKey,
         origins: {
-          home: {
-            address: `${homeLat},${homeLon}`,
-            addressFormat: "coordinates"
-          },
-          work: {
-            address: `${workLat},${workLon}`,
-            addressFormat: "coordinates"
-          }
+          home: { address: `${homeLat},${homeLon}`, addressFormat: "coordinates" },
+          work: { address: `${workLat},${workLon}`, addressFormat: "coordinates" }
         },
         destinations: [
-          {
-            origin: "home",
-            name: "Jackie: Home -> Work",
-            address: `${workLat},${workLon}`,
-            addressFormat: "coordinates",
-            mode: "drive",
-            avoidHighways: false,
-            avoidTolls: true,
-            schedules: [
-              {
-                days: [1, 2, 3, 4, 5],
-                startHH: "06",
-                startMM: "00",
-                endHH: "09",
-                endMM: "00"
-              }
-            ],
-            showDestinationOutsideScheduleWithoutTraffic: true
-          },
-          {
-            origin: "work",
-            name: "Jackie: Work -> Home",
-            address: `${homeLat},${homeLon}`,
-            addressFormat: "coordinates",
-            mode: "drive",
-            avoidHighways: false,
-            avoidTolls: true,
-            schedules: [
-              {
-                days: [1, 2, 3, 4, 5],
-                startHH: "16",
-                startMM: "00",
-                endHH: "19",
-                endMM: "00"
-              }
-            ],
-            showDestinationOutsideScheduleWithoutTraffic: true
-          }
+          commute("Jackie: Home → Work", "home", `${workLat},${workLon}`, "06", "09"),
+          commute("Jackie: Work → Home", "work", `${homeLat},${homeLon}`, "16", "19")
         ],
-        updateInterval: 900000,
-        avoidHighways: false,
-        avoidTolls: false,
+        updateInterval: 15 * 60 * 1000,
         avoidFerries: true,
         mode: "drive",
         language: "en-EN",
@@ -240,38 +205,56 @@ let config = {
       }
     },
     {
+      module: "weather",
+      position: "top_right",
+      config: {
+        weatherProvider: "weathergov",
+        type: "current",
+        appendLocationNameToHeader: false,
+        lat: homeLat,
+        lon: homeLon,
+        units: units,
+        tempUnits: units,
+        windUnits: units,
+        roundTemp: true,
+        degreeLabel: true,
+        timeFormat: timeFormat,
+        showPeriod: true,
+        showPeriodUpper: true,
+        showPrecipitationProbability: true,
+        showPrecipitationAmount: true,
+        showUVIndex: true,
+        updateInterval: 10 * 60 * 1000,
+        lang: "en"
+      }
+    },
+    forecast("Glendale, CO", homeLat, homeLon),
+    forecast("Winfield, IL", winfieldLat, winfieldLon),
+    forecast("Cody, WY", codyLat, codyLon),
+    {
       module: "MMM-CalendarWeek",
       position: "middle_center",
       config: {
-        allowDuplicates: true,
-        calendarTitle: "This Week & Next",
-        maximumEntries: 80,
+        calendarTitle: "Next Two Weeks",
+        // "today" = rolling 14 days starting today (local patch in MMM-CalendarWeek.js).
+        weekStartDay: "today",
         maximumNumberOfDays: 14,
         maximumDaysPerLine: 7,
+        maximumEntries: 80,
+        allowDuplicates: true,
         displaySymbol: true,
-        displayWeekNumber: true,
-        weekStartDay: 0,
         fetchInterval: 10 * 60 * 1000,
         showEndDate: true,
         maxTitleLength: 20,
         hideEmptyDays: false,
         wrapEvents: true,
-        // 0 disables MM2's default fade: hide the whole module to opacity 0,
-        // swap content, fade back in — which is what was showing as a blank
-        // spot on every refresh. 0 swaps content in place instantly instead.
+        // 0 swaps content in place instead of fading the whole grid out and back on every refresh.
         animationSpeed: 0,
         tableClass: "medium",
         calendars: [
-          {
-            url: jackieCalendarUrl,
-            symbol: "person-dress",
-            color: "#00FF00"
-          },
-          {
-            url: chrisCalendarUrl,
-            symbol: "person",
-            color: "#0015ff"
-          }
+          { url: jackieCalendarUrl, symbol: "person-dress", color: "#00FF00" },
+          { url: chrisCalendarUrl, symbol: "person", color: "#0015ff" },
+          { url: usHolidaysUrl, symbol: "flag-usa", color: "#f5c47a" }
         ],
         displayLocation: false,
         displayDescription: false,
@@ -281,38 +264,40 @@ let config = {
       }
     },
     {
+      module: "MMM-HomeAssistantDisplay",
+      position: "lower_third",
+      config: {
+        title: "Home",
+        host: haHost,
+        port: 443,
+        useTLS: true,
+        ignoreCert: true,
+        token: haToken,
+        class: "ha-widget",
+        sections: [
+          { displayTemplate: haInside, refreshTimer: 30 },
+          { displayTemplate: haPeople, refreshTimer: 60 },
+          { displayTemplate: haAttention, refreshTimer: 60 },
+          { displayTemplate: haNow, refreshTimer: 30 }
+        ]
+      }
+    },
+    {
+      // Home server health roll-up from the Docker host (LAN-only, read-only, no auth).
+      // Always shown: overall UP/Outdated/Not Backed Up/DOWN! plus one row per app. See modules/MMM-HomeServerStatus.
+      module: "MMM-HomeServerStatus",
+      position: "bottom_left",
+      config: {
+        url: "${HOME_SERVER_STATUS_URL}"
+      }
+    },
+    {
       module: "MMM-Facts",
-      position: "bottom_bar",
-      config: {
-        updateInterval: 5 * 1 * 60,
-        fadeSpeed: 10,
-        category: "random"
-      }
-    },
-    {
-      // Placeholder credentials until the Spotify auth flow is completed.
-      // Shows "Loading" until real clientID/clientSecret/accessToken/refreshToken are set.
-      module: "MMM-NowPlayingOnSpotify",
-      position: "bottom_center",
-      config: {
-        showCoverArt: true,
-        updatesEvery: 300,
-        clientID: "PENDING",
-        clientSecret: "PENDING",
-        accessToken: "PENDING",
-        refreshToken: "PENDING"
-      }
-    },
-    {
-      module: "MMM-ShipmentTracking",
       position: "bottom_right",
       config: {
-        // Tracking numbers are NOT set here — see config/tracking.json,
-        // which the node_helper re-reads on every fetch (and watches for
-        // edits) so adding a package doesn't need a config regen/restart.
-        tracking: {},
-        format: "MMM Do, HH:mm",
-        updateInterval: 60 * 60 * 1000
+        updateInterval: 5 * 60,
+        fadeSpeed: 10,
+        category: "random"
       }
     }
   ]
