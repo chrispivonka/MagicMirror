@@ -1,0 +1,14 @@
+.lc { line-height: 1.35; }
+.lc-aqi { font-size: 20px; color: #999; margin-top: 6px; }
+.lc-aqi .fa { margin-right: 4px; }
+.lc-pill { display: inline-block; padding: 1px 10px; border-radius: 12px; font-weight: 600; font-size: 18px; }
+.lc-good { color: #3dd68c; border: 1px solid #3dd68c; }
+.lc-moderate { color: #f5d76e; border: 1px solid #f5d76e; }
+.lc-usg { color: #f5a25a; border: 1px solid #f5a25a; }
+.lc-bad { color: #fff; background: #c92a2f; }
+.lc-alert { display: block; font-size: 22px; padding: 6px 14px; margin: 4px 0; border-radius: 8px; text-align: left; }
+.lc-alert .fa { margin-right: 6px; }
+.lc-alert-severe { background: #c92a2f; color: #fff; }
+.lc-alert-moderate { border: 1px solid #f5c47a; color: #f5c47a; }
+.lc-event { font-weight: 600; }
+.lc-ends { opacity: 0.85; }

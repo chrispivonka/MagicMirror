@@ -1,0 +1,18 @@
+/* body is rotated in custom.css; position:fixed resolves against the transformed body, so this
+ * centers on the portrait canvas. */
+.dbc-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 92%;
+  z-index: 1000;
+  background: #000;
+  border: 2px solid #f5c47a;
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.9);
+}
+.dbc-caption { font-size: 34px; color: #f5c47a; font-weight: 600; margin-bottom: 10px; text-align: left; }
+.dbc-caption::before { content: "\f0f3"; font-family: "Font Awesome 6 Free", "FontAwesome"; font-weight: 900; margin-right: 12px; }
+.dbc-img { display: block; width: 100%; height: auto; border-radius: 8px; }

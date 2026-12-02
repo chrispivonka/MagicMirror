@@ -2,11 +2,13 @@
  * Personal values (coordinates, keys, calendar URLs, HA host/token) live in .env.
  *
  * Portrait layout (1080x1920 via the rotation in css/custom.css), top to bottom:
- *   clock | commute (weekday windows only) | current weather
+ *   clock | commute (weekday windows only) | current weather + air quality
+ *   NWS weather alerts (only while one is active)
  *   three 5-day forecasts (Glendale / Winfield / Cody)
  *   two-week rolling calendar starting today (+ US holidays)
  *   Home Assistant panel: inside, people, needs-attention and now (last two only when active)
  *   home server status (bottom left), daily fact (bottom right)
+ *   doorbell camera pop-up over everything for a minute on a ring / person at the door
  */
 
 const timeFormat = ${TIME_FORMAT:-24};
@@ -101,6 +103,10 @@ const haPeople = [
   "<div class='ha-row'><i class='fa fa-{{ \"house\" if s == \"home\" else \"person-walking\" }}'></i> {{ state_attr(p, 'friendly_name') | title }} <span class='{{ \"ha-ok\" if s == \"home\" else \"dimmed\" }}'>{{ \"Home\" if s == \"home\" else (\"Away\" if s == \"not_home\" else s) }}</span></div>",
   "{%- endif %}",
   "{%- endfor %}",
+  "{%- set a = states('alarm_control_panel.alarmo') %}",
+  "{%- if a not in ['unknown', 'unavailable'] %}",
+  "<div class='ha-row {{ \"ha-bad\" if a in [\"triggered\", \"pending\"] else (\"ha-ok\" if a.startswith(\"armed\") else \"dimmed\") }}'><i class='fa fa-shield-halved'></i> Alarm {{ a | replace('armed_', 'armed ') | replace('_', ' ') }}</div>",
+  "{%- endif %}",
   "{%- set occ = states.binary_sensor | selectattr('entity_id', 'search', 'occupancy') | selectattr('state', 'eq', 'on') | list | count %}",
   "<div class='ha-row dimmed'><i class='fa fa-walking'></i> {{ occ }} room{{ 's' if occ != 1 }} occupied</div>"
 ].join("\n");
@@ -132,6 +138,13 @@ const haAttention = [
   "{%- endfor -%}",
   "{%- if ns.food %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-warn'><i class='fa fa-bowl-food'></i> Food low: \" ~ (ns.food | unique | join(', ')) ~ \"</div>\"] %}{% endif -%}",
   "{%- if is_state('binary_sensor.bambu_printer_print_error', 'on') or is_state('binary_sensor.bambu_printer_hms_errors', 'on') %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-bad'><i class='fa fa-cube'></i> 3D printer error</div>\"] %}{% endif -%}",
+  "{%- set pd = states.binary_sensor.doorbell_package_delivered -%}",
+  "{%- set pr = states.binary_sensor.doorbell_package_retrieved -%}",
+  "{%- if pd and pr and (pd.last_changed - pr.last_changed).total_seconds() > 5 and (now() - pd.last_changed).total_seconds() < 43200 %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-warn'><i class='fa fa-box'></i> Package at the front door</div>\"] %}{% endif -%}",
+  "{%- if is_state('binary_sensor.nighthawk_gateway_wan_status', 'off') %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-bad'><i class='fa fa-wifi'></i> Internet is down</div>\"] %}{% endif -%}",
+  "{%- set ve = states('sensor.roborock_qv_35a_vacuum_error') -%}",
+  "{%- set de = states('sensor.roborock_qv_35a_dock_dock_error') -%}",
+  "{%- if is_state('vacuum.roborock_qv_35a', 'error') or ve not in ['none', 'unknown', 'unavailable'] or de not in ['ok', 'unknown', 'unavailable'] %}{% set ns.rows = ns.rows + [\"<div class='ha-row ha-bad'><i class='fa fa-robot'></i> Vacuum needs help\" ~ ((': ' ~ (ve | replace('_', ' '))) if ve not in ['none', 'unknown', 'unavailable'] else ((': dock ' ~ (de | replace('_', ' '))) if de not in ['ok', 'unknown', 'unavailable'] else '')) ~ \"</div>\"] %}{% endif -%}",
   "{%- if ns.rows %}<div class='ha-title'>Needs attention</div>{{ ns.rows | join('') }}{% endif -%}"
 ].join("\n");
 const haNow = [
@@ -149,6 +162,14 @@ const haNow = [
   "    {%- set ns.rows = ns.rows + [\"<div class='ha-row'><i class='fa fa-music'></i> <span class='bright'>\" ~ (p.attributes.media_title | truncate(40)) ~ \"</span>\" ~ ((' — ' ~ (p.attributes.media_artist | truncate(30))) if p.attributes.media_artist else '') ~ \" <span class='dimmed'>· \" ~ p.name ~ \"</span></div>\"] -%}",
   "  {%- endif -%}",
   "{%- endfor -%}",
+  "{%- set vs = states('vacuum.roborock_qv_35a') -%}",
+  "{%- if vs in ['cleaning', 'returning', 'paused'] -%}",
+  "  {%- set room = states('sensor.roborock_qv_35a_current_room') -%}",
+  "  {%- set prog = states('sensor.roborock_qv_35a_cleaning_progress') | int(0) -%}",
+  "  {%- set ns.rows = ns.rows + [\"<div class='ha-row'><i class='fa fa-robot'></i> Vacuum \" ~ vs ~ ((' · ' ~ room) if vs == 'cleaning' and room not in ['unknown', 'unavailable', ''] else '') ~ ((' · ' ~ prog ~ '%') if prog > 0 else '') ~ \"</div>\"] -%}",
+  "{%- endif -%}",
+  "{%- set sl = states('todo.shopping_list') | int(0) -%}",
+  "{%- if sl > 0 %}{% set ns.rows = ns.rows + [\"<div class='ha-row'><i class='fa fa-cart-shopping'></i> Shopping list: \" ~ sl ~ \" item\" ~ ('s' if sl != 1 else '') ~ \"</div>\"] %}{% endif -%}",
   "{%- if ns.rows %}<div class='ha-title'>Now</div>{{ ns.rows | join('') }}{% endif -%}"
 ].join("\n");
 
@@ -226,6 +247,35 @@ let config = {
         showUVIndex: true,
         updateInterval: 10 * 60 * 1000,
         lang: "en"
+      }
+    },
+    {
+      // Current US AQI from Open-Meteo (free, no key; coordinates rounded to ~1 km).
+      module: "MMM-LocalConditions",
+      position: "top_right",
+      config: { lat: homeLat, lon: homeLon, show: "aqi", updateInterval: 15 * 60 * 1000 }
+    },
+    {
+      // Active National Weather Service alerts for home (winter storm, red flag, air quality...).
+      // Renders nothing when there are none.
+      module: "MMM-LocalConditions",
+      position: "top_bar",
+      config: { lat: homeLat, lon: homeLon, show: "alerts", updateInterval: 5 * 60 * 1000 }
+    },
+    {
+      // Doorbell camera over the whole mirror for 60 s on a ring or a person at the door.
+      // Snapshots come through Home Assistant's camera proxy (same HA token as the Home panel).
+      module: "MMM-DoorbellCam",
+      position: "top_bar",
+      config: {
+        host: haHost,
+        port: 443,
+        token: haToken,
+        ignoreCert: true,
+        camera: "camera.doorbell",
+        ringEntity: "event.doorbell",
+        personEntity: "binary_sensor.doorbell_person",
+        showSeconds: 60
       }
     },
     forecast("Glendale, CO", homeLat, homeLon),

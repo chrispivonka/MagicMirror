@@ -44,10 +44,10 @@ body {
   top: 100%;
   overflow: hidden;
   box-sizing: border-box;
-  padding: 44px 48px 36px;
+  padding: 36px 48px 28px;
   display: flex;
   flex-direction: column;
-  gap: 34px;
+  gap: 22px;
 }
 
 .region.top.bar,
